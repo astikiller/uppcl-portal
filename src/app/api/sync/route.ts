@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getGoogleSheets, SPREADSHEET_ID } from '@/lib/sheets';
+import { getGoogleSheets, SPREADSHEET_ID, getIndianDateTime } from '@/lib/sheets';
 
 export async function POST(req: Request) {
   try {
@@ -49,14 +49,9 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    const dateObj = new Date();
-    // Format Date: DD/MM/YYYY
-    const dateStr = `${dateObj.getDate().toString().padStart(2, '0')}/${(dateObj.getMonth() + 1).toString().padStart(2, '0')}/${dateObj.getFullYear()}`;
-    // Format Time: HH:MM
-    const timeStr = `${dateObj.getHours().toString().padStart(2, '0')}:${dateObj.getMinutes().toString().padStart(2, '0')}`;
-    
-    // Use a clean version of the date for the sheet tab title
-    const tabTitle = dateStr.replace(/\//g, '-');
+    // Get current Date & Time in Indian Standard Time (IST / Asia/Kolkata)
+    // Ensures Vercel's UTC server writes accurate Indian substation time
+    const { dateStr, timeStr, tabTitle } = getIndianDateTime();
 
     // 1. Check if a tab for today already exists
     const sheetMeta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });

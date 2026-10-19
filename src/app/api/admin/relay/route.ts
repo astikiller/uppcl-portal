@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getGoogleSheets, SPREADSHEET_ID } from '@/lib/sheets';
+import { getGoogleSheets, SPREADSHEET_ID, getIndianDateTime } from '@/lib/sheets';
 
 export async function POST(req: Request) {
   try {
@@ -15,9 +15,7 @@ export async function POST(req: Request) {
 
     const sheetTitle = relaySheet?.properties?.title || 'Realy protrection';
 
-    const dateObj = new Date();
-    const currentDateStr = `${dateObj.getDate().toString().padStart(2, '0')}/${(dateObj.getMonth() + 1).toString().padStart(2, '0')}/${dateObj.getFullYear()}`;
-    const currentTimeStr = `${dateObj.getHours().toString().padStart(2, '0')}:${dateObj.getMinutes().toString().padStart(2, '0')}`;
+    const { dateStr: currentDateStr, timeStr: currentTimeStr } = getIndianDateTime();
 
     // Read header row from relay sheet to match columns dynamically
     const headerRes = await sheets.spreadsheets.values.get({

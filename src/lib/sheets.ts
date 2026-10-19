@@ -57,3 +57,42 @@ export function getGoogleSheets(readonly = false) {
   const auth = getGoogleAuth(readonly);
   return google.sheets({ version: 'v4', auth });
 }
+
+// Return Indian Standard Time (IST / Asia/Kolkata, UTC+5:30)
+// This ensures Vercel's UTC cloud servers write the exact local Indian time & date to Google Sheets
+export function getIndianDateTime() {
+  const now = new Date();
+
+  // Date in Asia/Kolkata: DD/MM/YYYY
+  const dateFormatter = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+
+  const dateParts = dateFormatter.formatToParts(now);
+  const day = dateParts.find(p => p.type === 'day')?.value || '01';
+  const month = dateParts.find(p => p.type === 'month')?.value || '01';
+  const year = dateParts.find(p => p.type === 'year')?.value || '2026';
+
+  const dateStr = `${day}/${month}/${year}`;
+  const tabTitle = `${day}-${month}-${year}`;
+
+  // Time in Asia/Kolkata: HH:MM (24-hour)
+  const timeFormatter = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  const timeParts = timeFormatter.formatToParts(now);
+  let hour = timeParts.find(p => p.type === 'hour')?.value || '00';
+  if (hour === '24') hour = '00';
+  const minute = timeParts.find(p => p.type === 'minute')?.value || '00';
+  const timeStr = `${hour}:${minute}`;
+
+  return { dateStr, timeStr, tabTitle };
+}
+
