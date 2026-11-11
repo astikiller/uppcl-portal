@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { useAuth } from '@/context/AuthContext';
+import { Navbar } from '@/components/Navbar';
 
 type MasterDataRow = {
   id: number;
@@ -51,8 +53,8 @@ const getCurrentValueClass = (val: string | number | undefined | null): string =
 };
 
 export default function AdminPage() {
-  const [adminName, setAdminName] = useState('Admin');
-  const [isAdminAuth, setIsAdminAuth] = useState<boolean | null>(null);
+  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const adminName = user?.fullName || user?.username || 'Admin';
   const [activeTab, setActiveTab] = useState<'relay' | 'master'>('relay');
 
   // Master data for cascading dropdowns
@@ -68,6 +70,7 @@ export default function AdminPage() {
   const [selectedSubDivision, setSelectedSubDivision] = useState<string>('');
   const [selectedSubstation, setSelectedSubstation] = useState<string>('');
   const [selectedIncomingFeeder, setSelectedIncomingFeeder] = useState<string>('');
+  const [selectedOutgoingFeeder, setSelectedOutgoingFeeder] = useState<string>('');
 
   // TG2 Readings fetched for selected filter
   const [tg2Readings, setTg2Readings] = useState<TG2Reading[]>([]);
@@ -90,17 +93,15 @@ export default function AdminPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
 
+  // Master Data Sub-tabs: Feeders vs Transformers
+  const [masterSubTab, setMasterSubTab] = useState<'feeders' | 'transformers'>('feeders');
+  const [transformersList, setTransformersList] = useState<any[]>([]);
+  const [isLoadingTransformers, setIsLoadingTransformers] = useState(false);
+  const [transformerSuccessMsg, setTransformerSuccessMsg] = useState('');
+
   // 1. Fetch Master Data & Available Dates on mount
   useEffect(() => {
-    // Verify admin role from localStorage
-    const storedUser = localStorage.getItem('uppcl_user');
-    const storedRole = localStorage.getItem('uppcl_role');
-    if (storedUser && storedRole === 'admin') {
-      setAdminName(storedUser);
-      setIsAdminAuth(true);
-    } else {
-      setIsAdminAuth(false);
-    }
+    if (!isAuthenticated || user?.role !== 'ADMIN') return;
 
     setIsLoadingMaster(true);
     fetch('/api/master')
@@ -124,16 +125,7 @@ export default function AdminPage() {
         }
       })
       .catch(err => console.error('Failed to load dates:', err));
-  }, []);
-
-  const handleLogout = () => {
-    try {
-      localStorage.removeItem('uppcl_user');
-      localStorage.removeItem('uppcl_role');
-      localStorage.removeItem('uppcl_name');
-    } catch (e) {}
-    window.location.href = '/';
-  };
+  }, [isAuthenticated, user]);
 
   // Filtered dropdown lists
   const divisions = useMemo(() => {
@@ -176,6 +168,17 @@ export default function AdminPage() {
     ));
   }, [masterData, selectedDivision, selectedSubDivision, selectedSubstation]);
 
+  const availableOutgoingFeeders = useMemo(() => {
+    if (!selectedDivision || !selectedSubDivision || !selectedSubstation || !selectedIncomingFeeder) return [];
+    return masterData.filter(
+      (f) =>
+        f.division === selectedDivision &&
+        f.subDivision === selectedSubDivision &&
+        f.substation === selectedSubstation &&
+        f.incomingFeeder === selectedIncomingFeeder
+    );
+  }, [masterData, selectedDivision, selectedSubDivision, selectedSubstation, selectedIncomingFeeder]);
+
   // 2. Fetch TG2 readings whenever Date + Substation + Incoming Feeder are chosen
   useEffect(() => {
     if (selectedDate && selectedSubstation && selectedIncomingFeeder) {
@@ -207,36 +210,47 @@ export default function AdminPage() {
     }
   }, [selectedDate, selectedSubstation, selectedIncomingFeeder]);
 
-  // Handle Relay Form Submit
+  // Handle Relay Form Submit (Decoupled: supports direct submission without requiring TG2 reading)
   const handleRelaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedReading) {
-      alert("Please select a TG2 entry to record relay protection for.");
+    const targetOutgoing = selectedReading?.outgoingFeeder || selectedOutgoingFeeder;
+    if (!targetOutgoing) {
+      alert("Please select an Outgoing Feeder or click a TG2 entry to configure relay settings.");
       return;
     }
 
     setIsSubmitting(true);
     setSuccessMsg('');
 
+    const matchedMaster = masterData.find(
+      (m) =>
+        m.division === selectedDivision &&
+        m.substation === selectedSubstation &&
+        m.incomingFeeder === selectedIncomingFeeder &&
+        m.outgoingFeeder === targetOutgoing
+    );
+
     const payload = {
       adminName,
-      date: selectedReading.date,
-      time: selectedReading.time,
-      clerkName: selectedReading.clerkName,
+      userRole: 'ADMIN',
+      authority: 'ADMIN',
+      date: selectedReading?.date || selectedDate,
+      time: selectedReading?.time || '',
+      clerkName: selectedReading?.clerkName || '',
       division: selectedDivision,
       subDivision: selectedSubDivision,
       substation: selectedSubstation,
       incomingFeeder: selectedIncomingFeeder,
-      outgoingFeeder: selectedReading.outgoingFeeder,
-      meterNumber: selectedReading.meterNumber || '',
-      meterMake: selectedReading.meterMake || '',
-      vr: selectedReading.vr,
-      vy: selectedReading.vy,
-      vb: selectedReading.vb,
-      ir: selectedReading.ir,
-      iy: selectedReading.iy,
-      ib: selectedReading.ib,
-      tg2Sir: selectedReading.sir,
+      outgoingFeeder: targetOutgoing,
+      meterNumber: selectedReading?.meterNumber || matchedMaster?.meterNumber || '',
+      meterMake: selectedReading?.meterMake || matchedMaster?.meterMake || '',
+      vr: selectedReading?.vr || '',
+      vy: selectedReading?.vy || '',
+      vb: selectedReading?.vb || '',
+      ir: selectedReading?.ir || '',
+      iy: selectedReading?.iy || '',
+      ib: selectedReading?.ib || '',
+      tg2Sir: selectedReading?.sir || '',
       ctr,
       i_pickup: iPickup,
       t_delay: tDelay,
@@ -262,7 +276,7 @@ export default function AdminPage() {
         throw new Error(data.error || 'Failed to save Relay Protection entry');
       }
 
-      setSuccessMsg(`Relay Protection successfully synced to Google Sheets for ${selectedReading.outgoingFeeder}!`);
+      setSuccessMsg(`Relay Protection successfully synced to Google Sheets for ${targetOutgoing}!`);
       // Reset form fields
       setCtr('');
       setIPickup('');
@@ -312,24 +326,97 @@ export default function AdminPage() {
     }
   };
 
-  // If user is not authenticated as administrator, show login prompt
-  if (isAdminAuth === false) {
+  const loadTransformersList = () => {
+    setIsLoadingTransformers(true);
+    fetch('/api/master/transformers')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && data.transformers) {
+          setTransformersList(data.transformers);
+        }
+      })
+      .catch((err) => console.error('Failed to load transformers catalog:', err))
+      .finally(() => setIsLoadingTransformers(false));
+  };
+
+  useEffect(() => {
+    if (activeTab === 'master' && masterSubTab === 'transformers') {
+      loadTransformersList();
+    }
+  }, [activeTab, masterSubTab]);
+
+  const handleTransformerMasterSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    const form = e.currentTarget;
+    const formData = new FormData(form);
+    const data = Object.fromEntries(formData.entries());
+
+    try {
+      const res = await fetch('/api/master/transformers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) throw new Error(result.error || 'Failed to add transformer');
+      setTransformerSuccessMsg(`Power Transformer "${data.transformerName}" added to Transformer_Master catalog successfully!`);
+      form.reset();
+      loadTransformersList();
+      setTimeout(() => setTransformerSuccessMsg(''), 5000);
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-200 font-sans flex items-center justify-center p-6">
-        <div className="bg-white/[0.03] border border-white/10 rounded-3xl p-8 md:p-10 shadow-2xl max-w-md w-full text-center relative overflow-hidden backdrop-blur-xl">
-          <div className="absolute -top-32 -right-32 w-64 h-64 rounded-full blur-3xl opacity-20 bg-cyan-500 pointer-events-none"></div>
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/30 flex items-center justify-center mx-auto mb-4 text-3xl shadow-[0_0_20px_rgba(6,182,212,0.2)]">
-            🛡️
-          </div>
-          <h2 className="text-xl font-bold text-white mb-2">Administrator Access Required</h2>
-          <p className="text-xs text-slate-400 mb-6 leading-relaxed">
-            Relay Protection and Master Data configuration are restricted to authorized administrators. Please log in with your administrator password saved in Google Sheets.
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+
+  // If user is not authenticated, show login prompt
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between">
+        <Navbar />
+        <div className="max-w-md mx-auto my-auto p-8 bg-white dark:bg-white/[0.03] border border-slate-200 dark:border-white/10 rounded-3xl shadow-xl text-center">
+          <span className="text-4xl block mb-3">🔒</span>
+          <h2 className="text-xl font-bold mb-2 text-slate-900 dark:text-white">Authentication Required</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">
+            Please log in with Administrator credentials to access this area.
           </p>
           <Link
             href="/"
-            className="w-full block bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 text-white font-semibold py-3 px-6 rounded-xl transition-all shadow-[0_0_20px_rgba(6,182,212,0.3)] text-xs uppercase tracking-wider"
+            className="w-full inline-block py-3 px-6 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs uppercase tracking-wider transition-all shadow-[0_0_20px_rgba(59,130,246,0.3)]"
           >
-            Sign In as Administrator
+            Go to Portal Sign In
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // If authenticated but not Admin, show Access Restricted
+  if (user?.role !== 'ADMIN') {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col justify-between">
+        <Navbar />
+        <div className="max-w-md mx-auto my-auto p-8 bg-white dark:bg-white/[0.03] border border-red-500/20 rounded-3xl shadow-xl text-center">
+          <span className="text-4xl block mb-3">🚫</span>
+          <h2 className="text-xl font-bold text-red-600 dark:text-red-400 mb-2">Access Restricted</h2>
+          <p className="text-xs text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
+            Your account is authenticated as <strong>{user?.roleTitle} ({user?.authority} Authority)</strong>. The dedicated /admin route is restricted to System Administrators.
+          </p>
+          <Link
+            href="/"
+            className="w-full inline-block py-3 px-6 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs uppercase tracking-wider transition-all"
+          >
+            Return to Operations Portal
           </Link>
         </div>
       </div>
@@ -337,46 +424,8 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-200 font-sans selection:bg-blue-500/30">
-      {/* Header */}
-      <header className="border-b border-white/10 bg-black/40 backdrop-blur-md sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-4 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center space-x-2.5 sm:space-x-3">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-[0_0_15px_rgba(59,130,246,0.5)] shrink-0">
-              <svg className="w-4 h-4 sm:w-6 sm:h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-              </svg>
-            </div>
-            <div>
-              <h1 className="text-base sm:text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-cyan-300 leading-tight">
-                UPPCL Portal <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded-full bg-blue-500/20 border border-blue-500/30 text-blue-400 font-normal">Admin</span>
-              </h1>
-              <p className="text-[10px] sm:text-xs text-slate-400 leading-none">Relay &amp; Master Data</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <Link 
-              href="/" 
-              className="text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-slate-300 hover:text-white hover:bg-white/10 transition-all flex items-center gap-1.5"
-            >
-              <span>←</span>
-              <span className="hidden sm:inline">Tg2 Clerk Entry</span>
-              <span className="sm:hidden text-[11px]">TG2 Entry</span>
-            </Link>
-            <div className="px-2.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300 flex items-center space-x-1.5 max-w-[120px] sm:max-w-none">
-              <div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse shrink-0"></div>
-              <span className="truncate">{adminName}</span>
-            </div>
-            <button
-              onClick={handleLogout}
-              className="text-xs text-slate-400 hover:text-red-400 transition-colors px-2 py-1 rounded-lg bg-white/5 border border-white/10"
-            >
-              Logout
-            </button>
-          </div>
-        </div>
-      </header>
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans selection:bg-blue-500/30">
+      <Navbar />
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-8">
@@ -439,12 +488,13 @@ export default function AdminPage() {
                     Select Date → Division → Sub-Division → Substation → Incomer
                   </p>
                 </div>
-                {(selectedSubstation || selectedIncomingFeeder) && (
+                {(selectedSubstation || selectedIncomingFeeder || selectedOutgoingFeeder) && (
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedSubstation('');
                       setSelectedIncomingFeeder('');
+                      setSelectedOutgoingFeeder('');
                       setTg2Readings([]);
                       setSelectedReading(null);
                     }}
@@ -461,7 +511,7 @@ export default function AdminPage() {
                   Loading Master Data hierarchy...
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
                   {/* 1. DATE */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
@@ -565,6 +615,32 @@ export default function AdminPage() {
                       <option value="">-- Select Incomer --</option>
                       {incomingFeeders.map(i => (
                         <option key={i} value={i}>{i}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 6. Target Outgoing Feeder (Decoupled direct selection) */}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                      <span className="w-4 h-4 rounded-full bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-[10px]">6</span>
+                      TARGET FEEDER
+                    </label>
+                    <select
+                      value={selectedOutgoingFeeder}
+                      disabled={!selectedIncomingFeeder}
+                      onChange={(e) => {
+                        setSelectedOutgoingFeeder(e.target.value);
+                        if (selectedReading && selectedReading.outgoingFeeder !== e.target.value) {
+                          setSelectedReading(null);
+                        }
+                      }}
+                      className="w-full bg-black/60 border border-white/10 rounded-xl px-3.5 sm:px-3 py-3 sm:py-2.5 text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 text-base sm:text-sm cursor-pointer disabled:opacity-40"
+                    >
+                      <option value="">-- Select Feeder --</option>
+                      {availableOutgoingFeeders.map((f) => (
+                        <option key={f.id} value={f.outgoingFeeder}>
+                          {f.outgoingFeeder} {f.meterNumber ? `(${f.meterNumber})` : ''}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -690,8 +766,8 @@ export default function AdminPage() {
               </div>
             )}
 
-            {/* 3. Relay Protection Entry Form */}
-            {selectedReading && (
+            {/* 3. Relay Protection Entry Form (Decoupled: active whenever reading OR feeder is chosen) */}
+            {(selectedReading || selectedOutgoingFeeder) && (
               <form onSubmit={handleRelaySubmit} className="bg-white/[0.02] border border-cyan-500/30 rounded-2xl sm:rounded-3xl p-4 sm:p-7 md:p-10 shadow-2xl space-y-6 sm:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 relative overflow-hidden">
                 <div className="absolute -top-40 -right-40 w-96 h-96 rounded-full blur-3xl opacity-20 pointer-events-none bg-cyan-500"></div>
 
@@ -703,17 +779,21 @@ export default function AdminPage() {
                         Relay Protection Parameters
                       </h3>
                       <p className="text-xs text-slate-400 mt-1">
-                        Configure Settings for <strong className="text-cyan-300">{selectedReading.outgoingFeeder}</strong>
+                        Configure Settings for <strong className="text-cyan-300">{selectedReading?.outgoingFeeder || selectedOutgoingFeeder}</strong>
                       </p>
 
                       {/* Prominent Meter Number Display */}
                       <div className="mt-2.5 flex flex-wrap items-center gap-2">
                         <div className="inline-flex items-center gap-2 text-xs bg-cyan-950/60 border border-cyan-500/40 text-cyan-300 px-3 py-1.5 rounded-xl font-mono shadow-[0_0_15px_rgba(6,182,212,0.15)]">
                           <span className="text-slate-400 text-[10px] font-sans uppercase font-bold tracking-wider">Meter:</span>
-                          <span className="text-white font-bold text-sm tracking-wider">{selectedReading.meterNumber || 'N/A'}</span>
-                          {selectedReading.meterMake && (
+                          <span className="text-white font-bold text-sm tracking-wider">
+                            {selectedReading?.meterNumber ||
+                              masterData.find((m) => m.outgoingFeeder === selectedOutgoingFeeder)?.meterNumber ||
+                              'Direct Configuration'}
+                          </span>
+                          {(selectedReading?.meterMake || masterData.find((m) => m.outgoingFeeder === selectedOutgoingFeeder)?.meterMake) && (
                             <span className="text-cyan-300 font-sans text-xs bg-cyan-500/20 px-1.5 py-0.5 rounded border border-cyan-500/30">
-                              {selectedReading.meterMake}
+                              {selectedReading?.meterMake || masterData.find((m) => m.outgoingFeeder === selectedOutgoingFeeder)?.meterMake}
                             </span>
                           )}
                         </div>
@@ -721,22 +801,30 @@ export default function AdminPage() {
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 text-xs bg-black/40 border border-white/10 px-3.5 sm:px-4 py-3 rounded-2xl font-mono">
-                      <div className="space-y-1">
-                        <div className="text-[11px] text-slate-400">
-                          <span className="text-slate-500">Voltages:</span> <span className="text-red-400 font-semibold">Vr:</span> <span className="text-white">{selectedReading.vr || '-'}V</span> | <span className="text-amber-300 font-semibold">Vy:</span> <span className="text-white">{selectedReading.vy || '-'}V</span> | <span className="text-blue-400 font-semibold">Vb:</span> <span className="text-white">{selectedReading.vb || '-'}V</span>
-                        </div>
-                        <div className="text-[11px] text-slate-400">
-                          <span className="text-slate-500">Currents:</span> <span className="text-red-400 font-semibold">Ir:</span> <span className={getCurrentValueClass(selectedReading.ir)}>{selectedReading.ir ? `${selectedReading.ir}A` : '-'}</span> | <span className="text-amber-300 font-semibold">Iy:</span> <span className={getCurrentValueClass(selectedReading.iy)}>{selectedReading.iy ? `${selectedReading.iy}A` : '-'}</span> | <span className="text-blue-400 font-semibold">Ib:</span> <span className={getCurrentValueClass(selectedReading.ib)}>{selectedReading.ib ? `${selectedReading.ib}A` : '-'}</span>
-                        </div>
-                      </div>
-                      <div className="border-t sm:border-t-0 sm:border-l border-white/10 pt-2 sm:pt-0 sm:pl-3 font-sans text-xs text-slate-300 space-y-0.5">
-                        <div>Logged by <strong className="text-white">{selectedReading.clerkName}</strong> at {selectedReading.time}</div>
-                        {selectedReading.sir && (
-                          <div className="text-emerald-400 text-[11px] truncate max-w-[200px]">
-                            SIR: &quot;{selectedReading.sir}&quot;
+                      {selectedReading ? (
+                        <>
+                          <div className="space-y-1">
+                            <div className="text-[11px] text-slate-400">
+                              <span className="text-slate-500">Voltages:</span> <span className="text-red-400 font-semibold">Vr:</span> <span className="text-white">{selectedReading.vr || '-'}V</span> | <span className="text-amber-300 font-semibold">Vy:</span> <span className="text-white">{selectedReading.vy || '-'}V</span> | <span className="text-blue-400 font-semibold">Vb:</span> <span className="text-white">{selectedReading.vb || '-'}V</span>
+                            </div>
+                            <div className="text-[11px] text-slate-400">
+                              <span className="text-slate-500">Currents:</span> <span className="text-red-400 font-semibold">Ir:</span> <span className={getCurrentValueClass(selectedReading.ir)}>{selectedReading.ir ? `${selectedReading.ir}A` : '-'}</span> | <span className="text-amber-300 font-semibold">Iy:</span> <span className={getCurrentValueClass(selectedReading.iy)}>{selectedReading.iy ? `${selectedReading.iy}A` : '-'}</span> | <span className="text-blue-400 font-semibold">Ib:</span> <span className={getCurrentValueClass(selectedReading.ib)}>{selectedReading.ib ? `${selectedReading.ib}A` : '-'}</span>
+                            </div>
                           </div>
-                        )}
-                      </div>
+                          <div className="border-t sm:border-t-0 sm:border-l border-white/10 pt-2 sm:pt-0 sm:pl-3 font-sans text-xs text-slate-300 space-y-0.5">
+                            <div>Logged by <strong className="text-white">{selectedReading.clerkName}</strong> at {selectedReading.time}</div>
+                            {selectedReading.sir && (
+                              <div className="text-emerald-400 text-[11px] truncate max-w-[200px]">
+                                SIR: &quot;{selectedReading.sir}&quot;
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="text-xs text-slate-400 font-sans py-1">
+                          No prior field V/I reading linked. Relay protection will be saved with V/I fields blank.
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

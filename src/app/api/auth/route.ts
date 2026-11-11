@@ -1,12 +1,33 @@
 import { NextResponse } from 'next/server';
-import { getGoogleSheets, SPREADSHEET_ID } from '@/lib/sheets';
+import {
+  getGoogleSheets,
+  SPREADSHEET_ID,
+  getCachedSpreadsheetMeta,
+  cachedValuesGet,
+  withSheetsRetry,
+  invalidateSheetCache,
+} from '@/lib/sheets';
+import {
+  normalizeRoleAndAuthority,
+  ROLE_DEFINITIONS,
+  canFillTelemetry,
+  canFillRelaySetting,
+  canFillBreakerProblem,
+  canFillTransformerTesting,
+  canAccessSirRelay,
+  canReviewAndRemark,
+  canManageMasterData,
+  Authority,
+  Role,
+} from '@/lib/rbac';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const inputUsername = (body.username || '').toString().trim();
     const inputPassword = (body.password || '').toString().trim();
-    const requestedRole = (body.role || '').toString().trim().toLowerCase();
+    const requestedAuthority = (body.authority || '').toString().trim().toUpperCase();
+    const requestedRole = (body.role || '').toString().trim().toUpperCase();
 
     if (!inputUsername || !inputPassword) {
       return NextResponse.json(
@@ -16,67 +37,85 @@ export async function POST(req: Request) {
     }
 
     const sheets = getGoogleSheets();
-    const meta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+    const meta = await getCachedSpreadsheetMeta(sheets, SPREADSHEET_ID);
     const allSheets = meta.data.sheets || [];
 
     // Locate Users sheet (case-insensitive)
-    let usersSheet = allSheets.find(s => 
-      (s.properties?.title || '').toLowerCase() === 'users'
+    let usersSheet = allSheets.find(
+      (s: any) => (s.properties?.title || '').toLowerCase() === 'users'
     );
 
-    // If Users tab doesn't exist, create and seed it
+    // If Users tab doesn't exist, create and seed with complete dual-authority hierarchy
     if (!usersSheet) {
       const sheetId = Math.floor(Math.random() * 10000000) + 1;
-      await sheets.spreadsheets.batchUpdate({
-        spreadsheetId: SPREADSHEET_ID,
-        requestBody: {
-          requests: [
-            {
-              addSheet: {
-                properties: {
-                  sheetId,
-                  title: 'Users',
-                  gridProperties: { rowCount: 100, columnCount: 10 }
-                }
-              }
-            }
-          ]
-        }
-      });
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.batchUpdate({
+          spreadsheetId: SPREADSHEET_ID,
+          requestBody: {
+            requests: [
+              {
+                addSheet: {
+                  properties: {
+                    sheetId,
+                    title: 'Users',
+                    gridProperties: { rowCount: 100, columnCount: 10 },
+                  },
+                },
+              },
+            ],
+          },
+        })
+      );
 
-      const headers = ['Username', 'Password', 'Role', 'Full Name', 'Status'];
+      const headers = ['Username', 'Password', 'Role', 'Full Name', 'Status', 'Authority'];
       const defaultUsers = [
-        ['admin', 'admin123', 'admin', 'System Administrator', 'Active'],
-        ['Astikiller', 'clerk123', 'clerk', 'Astikiller', 'Active'],
-        ['ASTIKILLERR', 'clerk123', 'clerk', 'Astikillerr', 'Active']
+        // Administrative
+        ['admin', 'admin123', 'ADMIN', 'System Administrator', 'Active', 'ADMIN'],
+        
+        // Distribution Authority Hierarchy
+        ['Astikiller', 'clerk123', 'SSO_TG2', 'Astikiller (SSO)', 'Active', 'DISTRIBUTION'],
+        ['ASTIKILLERR', 'clerk123', 'SSO_TG2', 'Astikillerr (TG-2)', 'Active', 'DISTRIBUTION'],
+        ['sso_dist', 'dist123', 'SSO_TG2', 'Faridpur SSO Incharge', 'Active', 'DISTRIBUTION'],
+        ['je_dist', 'dist123', 'JE_DIST', 'Faridpur Dist JE', 'Active', 'DISTRIBUTION'],
+        ['sdo_dist', 'dist123', 'SDO', 'Sub-Divisional Officer', 'Active', 'DISTRIBUTION'],
+        ['ee_dist', 'dist123', 'EE_DIST', 'Executive Engineer Dist', 'Active', 'DISTRIBUTION'],
+
+        // Test Authority Hierarchy
+        ['jmt_test', 'test123', 'JMT', 'Junior Meter Tester', 'Active', 'TEST'],
+        ['je_test', 'test123', 'JE_TEST', 'Junior Engineer Test', 'Active', 'TEST'],
+        ['ae_test', 'test123', 'AE_TEST', 'Assistant Engineer Test', 'Active', 'TEST'],
+        ['ae_meter', 'test123', 'AE_TEST', 'Assistant Engineer Meter', 'Active', 'TEST'],
+        ['ee_test', 'test123', 'EE_TEST', 'Executive Engineer Test', 'Active', 'TEST'],
+        ['se_test', 'test123', 'SE_TEST', 'Superintending Engineer Test', 'Active', 'TEST'],
       ];
 
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: SPREADSHEET_ID,
-        range: 'Users!A1:E4',
-        valueInputOption: 'USER_ENTERED',
-        requestBody: { values: [headers, ...defaultUsers] }
-      });
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.values.update({
+          spreadsheetId: SPREADSHEET_ID,
+          range: 'Users!A1:F13',
+          valueInputOption: 'USER_ENTERED',
+          requestBody: { values: [headers, ...defaultUsers] },
+        })
+      );
+
+      invalidateSheetCache('Users', SPREADSHEET_ID, true);
     }
 
-    // Read users from the Users sheet
-    const usersRes = await sheets.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
-      range: 'Users!A2:E50',
-    });
+    // Read users from the Users sheet (cached)
+    const usersRes = await cachedValuesGet(sheets, SPREADSHEET_ID, 'Users!A2:F100');
 
     const userRows = usersRes.data.values || [];
-    
-    // Find matching user (case-insensitive for username convenience)
-    const userRow = userRows.find(row => 
-      (row[0] || '').toString().trim().toLowerCase() === inputUsername.toLowerCase()
+
+    // Find matching user (case-insensitive for username)
+    const userRow = userRows.find(
+      (row) => (row[0] || '').toString().trim().toLowerCase() === inputUsername.toLowerCase()
     );
 
     if (!userRow) {
       return NextResponse.json(
-        { 
-          success: false, 
-          error: `Username "${inputUsername}" not found. Please contact the administrator or check the Users sheet.` 
+        {
+          success: false,
+          error: `Username "${inputUsername}" not found. Please verify your username or contact your Administrator.`,
         },
         { status: 401 }
       );
@@ -84,11 +123,12 @@ export async function POST(req: Request) {
 
     const storedUsername = (userRow[0] || '').toString().trim();
     const storedPassword = (userRow[1] || '').toString().trim();
-    const rawRole = (userRow[2] || '').toString().trim().toLowerCase();
+    const rawRole = (userRow[2] || '').toString().trim();
     const fullName = (userRow[3] || storedUsername).toString().trim();
     const status = (userRow[4] || 'Active').toString().trim().toLowerCase();
+    const rawAuthority = (userRow[5] || '').toString().trim();
 
-    // Check if account is active
+    // Check account status
     if (status === 'inactive' || status === 'disabled' || status === 'blocked') {
       return NextResponse.json(
         { success: false, error: 'Your account is deactivated. Please contact the Administrator.' },
@@ -104,32 +144,47 @@ export async function POST(req: Request) {
       );
     }
 
-    // Normalize role: either 'admin' or 'clerk'
-    const normalizedRole = rawRole.includes('admin') ? 'admin' : 'clerk';
+    // Normalize canonical role & authority with backward compatibility (checks role, authority, and full name hints)
+    const { role, authority } = normalizeRoleAndAuthority(rawRole, rawAuthority, fullName);
 
-    // Verify role constraint if user specifically clicked a role portal
-    if (requestedRole) {
-      if (requestedRole === 'admin' && normalizedRole !== 'admin') {
-        return NextResponse.json(
-          { 
-            success: false, 
-            error: `Access Denied: Account "${storedUsername}" is configured with Clerk privileges, not Administrator privileges.` 
-          },
-          { status: 403 }
-        );
-      }
+    // If caller explicitly requested a specific authority, verify constraint
+    if (requestedAuthority && requestedAuthority !== authority && authority !== 'ADMIN') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Access Denied: Account "${storedUsername}" belongs to the ${authority} Authority, not ${requestedAuthority}.`,
+        },
+        { status: 403 }
+      );
     }
+
+    // Compile active permissions for this session
+    const permissions = {
+      canFillTelemetry: canFillTelemetry(role, authority),
+      canFillRelaySetting: canFillRelaySetting(role),
+      canFillBreakerProblem: canFillBreakerProblem(role),
+      canFillTransformerTesting: canFillTransformerTesting(role, authority),
+      canAccessSirRelay: canAccessSirRelay(role, authority),
+      canReviewAndRemark: canReviewAndRemark(role),
+      canManageMasterData: canManageMasterData(role),
+    };
+
+    const roleMeta = ROLE_DEFINITIONS[role];
 
     return NextResponse.json({
       success: true,
       message: 'Authentication successful',
       user: {
         username: storedUsername,
-        role: normalizedRole,
         fullName: fullName || storedUsername,
-      }
+        authority,
+        role,
+        roleTitle: roleMeta.title,
+        shortTitle: roleMeta.shortTitle,
+        permissions,
+        loginTime: Date.now(),
+      },
     });
-
   } catch (error: any) {
     console.error('Authentication error:', error);
     return NextResponse.json(
@@ -142,7 +197,7 @@ export async function POST(req: Request) {
 export async function GET() {
   return NextResponse.json({
     status: 'ok',
-    service: 'UPPCL Sheet Authentication Service',
-    database: 'Google Sheets (Users Tab)',
+    service: 'UPPCL Enterprise Multi-Tier Authentication Service',
+    database: 'Google Sheets (Users Tab with Dual Authorities & RBAC)',
   });
 }

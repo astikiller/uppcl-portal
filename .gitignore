@@ -36,6 +36,8 @@ credentials.json
 print-vercel-env.js
 setup-master-data.js
 test-sheets.js
+init-all-sheets.js
+seed-users.js
 
 # vercel
 .vercel

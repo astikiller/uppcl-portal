@@ -1,17 +1,28 @@
 import { NextResponse } from 'next/server';
-import { getGoogleSheets, SPREADSHEET_ID, getIndianDateTime } from '@/lib/sheets';
+import {
+  getGoogleSheets,
+  SPREADSHEET_ID,
+  getIndianDateTime,
+  getCachedSpreadsheetMeta,
+  cachedValuesGet,
+  withSheetsRetry,
+  invalidateSheetCache,
+} from '@/lib/sheets';
+import { normalizeRoleAndAuthority, canFillTelemetry } from '@/lib/rbac';
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     
-    // Authenticate with Google (handles Vercel env or local credentials.json)
+    // Authenticate with Google (Read/Write access required to create daily tabs and append rows)
     const sheets = getGoogleSheets();
     
-    const userRole = (body.role || '').toString().trim().toLowerCase();
+    const rawRole = (body.userRole || body.role || '').toString().trim();
+    const rawAuth = (body.authority || '').toString().trim();
+    const { role, authority } = normalizeRoleAndAuthority(rawRole, rawAuth);
 
-    // 1. If Admin is submitting new Master Data, append directly to Master_Data tab
-    if (userRole === 'admin' || body.action === 'master' || body.type === 'master') {
+    // 1. If Admin is submitting new Master Data, append directly to Master_Data tab (or QA store)
+    if (role === 'ADMIN' && (body.action === 'master' || body.type === 'master')) {
       const masterRow = [
         (body.division || '').toString().trim(),
         (body.sub_division || '').toString().trim(),
@@ -25,15 +36,19 @@ export async function POST(req: Request) {
         (body.meter_make || '').toString().trim()
       ];
 
-      await sheets.spreadsheets.values.append({
-        spreadsheetId: SPREADSHEET_ID,
-        range: 'Master_Data!A:J',
-        valueInputOption: 'USER_ENTERED',
-        insertDataOption: 'INSERT_ROWS',
-        requestBody: {
-          values: [masterRow],
-        },
-      });
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.values.append({
+          spreadsheetId: SPREADSHEET_ID,
+          range: 'Master_Data!A:J',
+          valueInputOption: 'USER_ENTERED',
+          insertDataOption: 'INSERT_ROWS',
+          requestBody: {
+            values: [masterRow],
+          },
+        })
+      );
+
+      invalidateSheetCache('Master_Data');
 
       return NextResponse.json({ 
         success: true, 
@@ -41,50 +56,52 @@ export async function POST(req: Request) {
       });
     }
 
-    // Daily date sheet is exclusively reserved for TG2 clerk reading entries
-    if (userRole !== 'clerk') {
+    // Role verification for telemetry form filling
+    if (!canFillTelemetry(role, authority)) {
       return NextResponse.json({
         success: false,
-        error: 'Invalid role for daily sheet sync. TG2 clerk readings go to daily sheets, while admin entries go to Master_Data or Relay Protection.'
-      }, { status: 400 });
+        error: `Access Denied: Role "${role}" (${authority} Authority) is not authorized to submit instantaneous telemetry readings. (Authorized: Distribution Authority officers, JMT, JE Test, and Admin).`
+      }, { status: 403 });
     }
 
     // Get current Date & Time in Indian Standard Time (IST / Asia/Kolkata)
     // Ensures Vercel's UTC server writes accurate Indian substation time
     const { dateStr, timeStr, tabTitle } = getIndianDateTime();
 
-    // 1. Check if a tab for today already exists
-    const sheetMeta = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+    // 1. Check if a tab for today already exists (cached)
+    const sheetMeta = await getCachedSpreadsheetMeta(sheets, SPREADSHEET_ID);
     const allSheets = sheetMeta.data.sheets || [];
     const sheetExists = allSheets.some(
-      (s) => s.properties?.title === tabTitle
+      (s: any) => s.properties?.title === tabTitle
     );
 
     // 2. If it doesn't exist, create it and inherit headers & formulas from previous sheet
     if (!sheetExists) {
       const newSheetId = Math.floor(Math.random() * 10000000) + 1;
 
-      await sheets.spreadsheets.batchUpdate({
-        spreadsheetId: SPREADSHEET_ID,
-        requestBody: {
-          requests: [
-            {
-              addSheet: {
-                properties: { 
-                  sheetId: newSheetId,
-                  title: tabTitle 
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.batchUpdate({
+          spreadsheetId: SPREADSHEET_ID,
+          requestBody: {
+            requests: [
+              {
+                addSheet: {
+                  properties: { 
+                    sheetId: newSheetId,
+                    title: tabTitle 
+                  }
                 }
               }
-            }
-          ]
-        }
-      });
+            ]
+          }
+        })
+      );
 
       // Find the most recent previous date sheet (format DD-MM-YYYY)
       const dateSheetRegex = /^\d{2}-\d{2}-\d{4}$/;
       const prevDateSheets = allSheets
-        .map(s => s.properties?.title || '')
-        .filter(t => dateSheetRegex.test(t) && t !== tabTitle);
+        .map((s: any) => s.properties?.title || '')
+        .filter((t: string) => dateSheetRegex.test(t) && t !== tabTitle);
 
       let headersToUse = [
         'Date', 'Time', 'Clerk Name', 'Substation', 'Incoming Feeder', 'Outgoing Feeder', 'Project Area', 
@@ -96,9 +113,7 @@ export async function POST(req: Request) {
       if (prevDateSheets.length > 0) {
         const latestPrevTab = prevDateSheets[prevDateSheets.length - 1];
         try {
-          const prevRes = await sheets.spreadsheets.values.get({
-            spreadsheetId: SPREADSHEET_ID,
-            range: `'${latestPrevTab}'!1:2`,
+          const prevRes = await cachedValuesGet(sheets, SPREADSHEET_ID, `'${latestPrevTab}'!1:2`, {
             valueRenderOption: 'FORMULA',
           });
           if (prevRes.data.values && prevRes.data.values[0] && prevRes.data.values[0].length > 0) {
@@ -115,88 +130,90 @@ export async function POST(req: Request) {
       }
 
       // Add Headers to the new sheet
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: SPREADSHEET_ID,
-        range: `${tabTitle}!1:1`,
-        valueInputOption: 'USER_ENTERED',
-        requestBody: {
-          values: [headersToUse]
-        }
-      });
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.values.update({
+          spreadsheetId: SPREADSHEET_ID,
+          range: `${tabTitle}!1:1`,
+          valueInputOption: 'USER_ENTERED',
+          requestBody: {
+            values: [headersToUse]
+          }
+        })
+      );
 
       // If previous sheet had formulas in row 2 (e.g. ARRAYFORMULA or custom calculation), copy them
       if (row2Formulas.some(f => f !== null)) {
-        await sheets.spreadsheets.values.update({
-          spreadsheetId: SPREADSHEET_ID,
-          range: `${tabTitle}!2:2`,
-          valueInputOption: 'USER_ENTERED',
-          requestBody: {
-            values: [row2Formulas.map(f => f || '')]
-          }
-        });
+        await withSheetsRetry(() =>
+          sheets.spreadsheets.values.update({
+            spreadsheetId: SPREADSHEET_ID,
+            range: `${tabTitle}!2:2`,
+            valueInputOption: 'USER_ENTERED',
+            requestBody: {
+              values: [row2Formulas.map(f => f || '')]
+            }
+          })
+        );
       }
 
       const totalCols = Math.max(headersToUse.length, 19);
 
       // Add Dropdown Filters and Formatting to the Header Row
-      await sheets.spreadsheets.batchUpdate({
-        spreadsheetId: SPREADSHEET_ID,
-        requestBody: {
-          requests: [
-            {
-              setBasicFilter: {
-                filter: {
+      await withSheetsRetry(() =>
+        sheets.spreadsheets.batchUpdate({
+          spreadsheetId: SPREADSHEET_ID,
+          requestBody: {
+            requests: [
+              {
+                setBasicFilter: {
+                  filter: {
+                    range: {
+                      sheetId: newSheetId,
+                      startRowIndex: 0,
+                      endRowIndex: 1000,
+                      startColumnIndex: 0,
+                      endColumnIndex: totalCols
+                    }
+                  }
+                }
+              },
+              {
+                repeatCell: {
                   range: {
                     sheetId: newSheetId,
                     startRowIndex: 0,
-                    endRowIndex: 1000,
+                    endRowIndex: 1,
                     startColumnIndex: 0,
                     endColumnIndex: totalCols
-                  }
+                  },
+                  cell: {
+                    userEnteredFormat: {
+                      textFormat: { bold: true }
+                    }
+                  },
+                  fields: "userEnteredFormat(textFormat)"
                 }
               }
-            },
-            {
-              repeatCell: {
-                range: {
-                  sheetId: newSheetId,
-                  startRowIndex: 0,
-                  endRowIndex: 1,
-                  startColumnIndex: 0,
-                  endColumnIndex: totalCols
-                },
-                cell: {
-                  userEnteredFormat: {
-                    textFormat: { bold: true }
-                  }
-                },
-                fields: "userEnteredFormat(textFormat)"
-              }
-            }
-          ]
-        }
-      });
+            ]
+          }
+        })
+      );
+
+      invalidateSheetCache(tabTitle, SPREADSHEET_ID, true);
     }
 
     // 3. Prepare the row data to append
     const clerkName = body.username || 'System';
     let mRow: string[] = [];
 
-    if (body.role === 'clerk') {
-      const masterResponse = await sheets.spreadsheets.values.get({
-        spreadsheetId: SPREADSHEET_ID,
-        range: 'Master_Data!A2:J',
-      });
+    if (body.target_feeder !== undefined && body.target_feeder !== null && body.target_feeder !== '') {
+      const masterResponse = await cachedValuesGet(sheets, SPREADSHEET_ID, 'Master_Data!A2:J');
       const masterRows = masterResponse.data.values || [];
       const selectedIndex = parseInt(body.target_feeder, 10);
       mRow = masterRows[selectedIndex] || [];
     }
 
-    // 4. Fetch the target sheet's actual header row to map columns dynamically
-    const headerRes = await sheets.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
-      range: `${tabTitle}!1:1`,
-    });
+    // 4. Fetch the target sheet's actual header row to map columns dynamically (cached)
+    const headerRes = await cachedValuesGet(sheets, SPREADSHEET_ID, `'${tabTitle}'!1:1`);
     const headers: string[] = headerRes.data.values?.[0] || [];
 
     let rowValues: string[] = [];
@@ -256,14 +273,18 @@ export async function POST(req: Request) {
     }
 
     // 5. Append the data to today's sheet
-    await sheets.spreadsheets.values.append({
-      spreadsheetId: SPREADSHEET_ID,
-      range: `${tabTitle}!A:Z`,
-      valueInputOption: 'USER_ENTERED',
-      requestBody: {
-        values: [rowValues],
-      },
-    });
+    await withSheetsRetry(() =>
+      sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${tabTitle}!A:Z`,
+        valueInputOption: 'USER_ENTERED',
+        requestBody: {
+          values: [rowValues],
+        },
+      })
+    );
+
+    invalidateSheetCache(tabTitle);
 
     return NextResponse.json({ success: true, message: 'Data synced to Google Sheets successfully' });
   } catch (error: any) {

@@ -1,20 +1,23 @@
 import { NextResponse } from 'next/server';
-import { getGoogleSheets, SPREADSHEET_ID } from '@/lib/sheets';
+import {
+  getGoogleSheets,
+  SPREADSHEET_ID,
+  cachedValuesGet,
+  withSheetsRetry,
+  invalidateSheetCache,
+} from '@/lib/sheets';
 
 export async function GET() {
   try {
     const sheets = getGoogleSheets(true);
     
     // Read the Master_Data tab (Columns A to J: Division, Sub-Division, Substation, Incoming Feeder, Power Transformer, Capacity, Outgoing Feeder, Feeder Nature, Meter Number, Meter Make)
-    const response = await sheets.spreadsheets.values.get({
-      spreadsheetId: SPREADSHEET_ID,
-      range: 'Master_Data!A2:J',
-    });
+    const response = await cachedValuesGet(sheets, SPREADSHEET_ID, 'Master_Data!A2:J');
 
     const rows = response.data.values || [];
     
     // Format into an array of objects for cascading dropdowns
-    const masterData = rows.map((row, index) => ({
+    const data = rows.map((row, index) => ({
       id: index, // Row index in Master_Data array
       division: (row[0] || '').trim(),
       subDivision: (row[1] || '').trim(),
@@ -28,7 +31,7 @@ export async function GET() {
       meterMake: (row[9] || '').trim()
     })).filter(row => row.division !== '' || row.substation !== '');
 
-    return NextResponse.json({ success: true, data: masterData });
+    return NextResponse.json({ success: true, data });
   } catch (error: any) {
     console.error('Failed to fetch Master Data:', error);
     return NextResponse.json(
@@ -41,6 +44,7 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
+
     const sheets = getGoogleSheets();
 
     const masterRow = [
@@ -57,15 +61,19 @@ export async function POST(req: Request) {
     ];
 
     // Append to Master_Data tab (Columns A to J)
-    const appendRes = await sheets.spreadsheets.values.append({
-      spreadsheetId: SPREADSHEET_ID,
-      range: 'Master_Data!A:J',
-      valueInputOption: 'USER_ENTERED',
-      insertDataOption: 'INSERT_ROWS',
-      requestBody: {
-        values: [masterRow],
-      },
-    });
+    const appendRes = await withSheetsRetry(() =>
+      sheets.spreadsheets.values.append({
+        spreadsheetId: SPREADSHEET_ID,
+        range: 'Master_Data!A:J',
+        valueInputOption: 'USER_ENTERED',
+        insertDataOption: 'INSERT_ROWS',
+        requestBody: {
+          values: [masterRow],
+        },
+      })
+    );
+
+    invalidateSheetCache('Master_Data');
 
     return NextResponse.json({
       success: true,
