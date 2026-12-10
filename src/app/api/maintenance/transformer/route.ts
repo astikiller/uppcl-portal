@@ -191,7 +191,7 @@ export async function GET(req: Request) {
 
         const rawTicketId = (row[ticketIdCol >= 0 ? ticketIdCol : 14] || '').toString().trim();
         const rawStatus = (row[ticketStatusCol >= 0 ? ticketStatusCol : 15] || '').toString().trim();
-        const ticketStatus = rawStatus || (rawTicketId && rawTicketId !== '—' ? 'OPEN (Defect Reported)' : 'DIRECT ENTRY');
+        const ticketStatus = rawStatus || (rawTicketId && rawTicketId !== '—' ? 'OPEN' : 'DIRECT ENTRY');
         const rowDateVal = row[dateCol >= 0 ? dateCol : 0] || '';
         const ticketId = resolveRecordTicketId(
           { ticketId: rawTicketId, ticketStatus, date: rowDateVal, substation: rowSub, id: i },
@@ -287,7 +287,7 @@ export async function POST(req: Request) {
     const isDistDefectOnly = isDistributionDefectOnly(role, authority);
 
     let ticketId = body.ticketId || '';
-    let ticketStatus = body.ticketStatus || (isDistDefectOnly ? 'OPEN (Defect Reported)' : 'DIRECT ENTRY');
+    let ticketStatus = body.ticketStatus || 'OPEN';
     let defectReportedBy = body.defectReportedBy || '';
     let materialRequired = body.materialRequired || '';
     let actionTaken = body.actionTaken || '';
@@ -296,19 +296,38 @@ export async function POST(req: Request) {
     if (isDistDefectOnly) {
       // Automatic Ticket Generation for Distribution roles
       ticketId = generateMaintenanceTicketId(body.date || dateStr, body.substation, existingTickets);
-      ticketStatus = 'OPEN (Defect Reported)';
+      ticketStatus = 'OPEN';
       defectReportedBy = `${officerName} (${role}, ${authority})`;
       // Force blank out Material and Action Taken for Distribution
       materialRequired = '';
       actionTaken = '';
       actionTakenBy = '';
     } else {
-      // Test Authority / Admin
-      if (!ticketId) {
-        ticketId = '—';
-        ticketStatus = 'DIRECT ENTRY';
+      // Test Authority / Admin: Always generate a tracked Ticket ID
+      ticketId =
+        ticketId && ticketId !== '—'
+          ? ticketId
+          : generateMaintenanceTicketId(body.date || dateStr, body.substation, existingTickets);
+      defectReportedBy = defectReportedBy || `${officerName} (${role}, ${authority})`;
+
+      const cleanMat = String(materialRequired || '').trim();
+      const cleanAct = String(actionTaken || '').trim();
+      materialRequired = cleanMat;
+      actionTaken = cleanAct;
+
+      if (cleanAct) {
+        // Action Taken filled -> TICKET ON HOLD awaiting AE/EE Final Close
+        ticketStatus = 'TICKET ON HOLD';
+        actionTakenBy = actionTakenBy || `${officerName} (${role}, ${authority}) on ${dateStr} ${timeStr}`;
+      } else if (cleanMat) {
+        // Material Required filled without Action Taken -> AWAITING MATERIAL
+        ticketStatus = 'AWAITING MATERIAL';
+        actionTakenBy = actionTakenBy || `${officerName} (${role}, ${authority}) [Material Saved]`;
+      } else {
+        // Only Defect Identified filled -> OPEN
+        ticketStatus = 'OPEN';
+        actionTakenBy = '';
       }
-      actionTakenBy = `${officerName} (${role})`;
     }
 
     const rowValues = headers.map((header) => {
@@ -354,11 +373,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      ticketId: isDistDefectOnly ? ticketId : undefined,
+      ticketId,
       ticketStatus,
-      message: isDistDefectOnly
-        ? `Defect Ticket #${ticketId} raised successfully. Ticket is now OPEN for Test Authority resolution.`
-        : 'Power Transformer Maintenance record logged to sheet successfully.',
+      message: `Defect Ticket #${ticketId} raised successfully (${ticketStatus}).`,
     });
   } catch (err: any) {
     console.error('Failed to log transformer maintenance record:', err);

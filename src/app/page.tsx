@@ -987,7 +987,7 @@ export default function HomePage() {
       }
 
       if (data.ticketId) {
-        setBmSuccessMsg(`✓ Defect Ticket #${data.ticketId} raised successfully! Ticket is now OPEN for Test Authority resolution.`);
+        setBmSuccessMsg(`✓ Defect Ticket #${data.ticketId} raised successfully (Status: ${data.ticketStatus || 'OPEN'}).`);
       } else {
         setBmSuccessMsg(`✓ Breaker Maintenance entry saved to "BREAKER MAINTENANCE" sheet for ${targetFeederName}!`);
       }
@@ -1051,7 +1051,7 @@ export default function HomePage() {
       }
 
       if (data.ticketId) {
-        setTmSuccessMsg(`✓ Defect Ticket #${data.ticketId} raised successfully! Ticket is now OPEN for Test Authority resolution.`);
+        setTmSuccessMsg(`✓ Defect Ticket #${data.ticketId} raised successfully (Status: ${data.ticketStatus || 'OPEN'}).`);
       } else {
         setTmSuccessMsg(`✓ Power Transformer Maintenance entry saved to "POWER TRANSFORMER MAINTENANCE" sheet for ${chosenTransformer}!`);
       }
@@ -3757,7 +3757,7 @@ export default function HomePage() {
               printDisabled={displayedBmRecords.length === 0}
             />
 
-            {/* Test Authority: Incoming Defect Tickets Queue from Distribution */}
+            {/* Test Authority: Open & Pending Defect Tickets Queue (All Authorities) */}
             {canResolveTickets && (
               <div className="p-5 sm:p-6 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3765,10 +3765,10 @@ export default function HomePage() {
                     <span className="p-2 rounded-xl bg-amber-500/20 text-amber-500 text-lg">📬</span>
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-amber-900 dark:text-amber-300">
-                        Incoming Defect Tickets (Distribution Authority)
+                        Open &amp; Pending Defect Tickets (All Authorities)
                       </h3>
                       <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Pending breaker defect tickets reported by Distribution staff for Test Authority resolution.
+                        Open and pending breaker defect tickets raised across Distribution and Test authorities.
                       </p>
                     </div>
                   </div>
@@ -3779,7 +3779,7 @@ export default function HomePage() {
 
                 {openBreakerTickets.length === 0 ? (
                   <div className="p-4 rounded-xl bg-white/40 dark:bg-black/20 border border-amber-500/20 text-center text-xs text-slate-600 dark:text-slate-400">
-                    ✓ No open defect tickets from Distribution. All reported circuit breaker issues are resolved.
+                    ✓ No open or pending defect tickets.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
@@ -3838,11 +3838,25 @@ export default function HomePage() {
                               </div>
                             )}
                           </div>
-                          {tkt.defectReportedBy && (
-                            <div className="text-[11px] text-slate-500">
-                              Reported by: <span className="font-medium text-slate-700 dark:text-slate-300">{tkt.defectReportedBy}</span>
-                            </div>
-                          )}
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              Reported by:{' '}
+                              <span className="font-medium text-slate-700 dark:text-slate-300">
+                                {tkt.defectReportedBy || tkt.officerName}
+                              </span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                                tkt.authority === 'TEST'
+                                  ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30'
+                                  : tkt.authority === 'ADMIN'
+                                  ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30'
+                                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              {tkt.authority || 'DISTRIBUTION'}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex justify-end">
@@ -3858,6 +3872,7 @@ export default function HomePage() {
                                 voltageLevel: tkt.voltageLevel,
                                 defect: tkt.defect,
                                 reportedBy: tkt.defectReportedBy || tkt.officerName,
+                                reportedByAuthority: tkt.authority,
                                 date: tkt.date,
                                 time: tkt.time,
                                 ticketStatus: tkt.ticketStatus,
@@ -4131,7 +4146,7 @@ export default function HomePage() {
                               Distribution Authority Defect Logging
                             </p>
                             <p className="text-[11px] text-amber-700 dark:text-amber-300/80 mt-0.5">
-                              Submitting this entry raises an official Defect Ticket (<span className="font-mono font-medium">TKT-[YYYYMMDD]-[SUBSTATION]-[AUTO_INCREMENT]</span>) with status <strong>OPEN / PENDING TEST ACTION</strong>. Material specifications and rectification actions are completed by Test Authority (JE/AE Test).
+                              Submitting this entry raises an official Defect Ticket (<span className="font-mono font-medium">TKT-[YYYYMMDD]-[SUBSTATION]-[AUTO_INCREMENT]</span>) with status <strong>OPEN</strong>. Material specifications and rectification actions are completed by Test Authority (JE/AE Test).
                             </p>
                           </div>
                         </div>
@@ -4408,6 +4423,7 @@ export default function HomePage() {
                                       voltageLevel: rec.voltageLevel,
                                       defect: rec.defect,
                                       reportedBy: rec.defectReportedBy || rec.officerName,
+                                      reportedByAuthority: rec.authority,
                                       date: rec.date,
                                       time: rec.time,
                                       ticketStatus: rec.ticketStatus,
@@ -4521,7 +4537,7 @@ export default function HomePage() {
               printDisabled={transformerSubTab === 'maintenance' && displayedTmRecords.length === 0}
             />
 
-            {/* Test Authority: Incoming Defect Tickets Queue from Distribution */}
+            {/* Test Authority: Open & Pending Defect Tickets Queue (All Authorities) */}
             {canResolveTickets && (
               <div className="p-5 sm:p-6 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -4529,10 +4545,10 @@ export default function HomePage() {
                     <span className="p-2 rounded-xl bg-cyan-500/20 text-cyan-600 dark:text-cyan-400 text-lg">📬</span>
                     <div>
                       <h3 className="text-sm sm:text-base font-bold text-cyan-950 dark:text-cyan-300">
-                        Incoming Transformer Defect Tickets (Distribution Authority)
+                        Open &amp; Pending Defect Tickets (All Authorities)
                       </h3>
                       <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Pending power transformer defect tickets reported by Distribution staff for Test Authority resolution.
+                        Open and pending power transformer defect tickets raised across Distribution and Test authorities.
                       </p>
                     </div>
                   </div>
@@ -4543,7 +4559,7 @@ export default function HomePage() {
 
                 {openTransformerTickets.length === 0 ? (
                   <div className="p-4 rounded-xl bg-white/40 dark:bg-black/20 border border-cyan-500/20 text-center text-xs text-slate-600 dark:text-slate-400">
-                    ✓ No open defect tickets from Distribution. All reported power transformer issues are resolved.
+                    ✓ No open or pending defect tickets.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
@@ -4602,11 +4618,25 @@ export default function HomePage() {
                               </div>
                             )}
                           </div>
-                          {tkt.defectReportedBy && (
-                            <div className="text-[11px] text-slate-500">
-                              Reported by: <span className="font-medium text-slate-700 dark:text-slate-300">{tkt.defectReportedBy}</span>
-                            </div>
-                          )}
+                          <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              Reported by:{' '}
+                              <span className="font-medium text-slate-700 dark:text-slate-300">
+                                {tkt.defectReportedBy || tkt.officerName}
+                              </span>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                                tkt.authority === 'TEST'
+                                  ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30'
+                                  : tkt.authority === 'ADMIN'
+                                  ? 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30'
+                                  : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              {tkt.authority || 'DISTRIBUTION'}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="pt-2 border-t border-slate-100 dark:border-white/5 flex justify-end">
@@ -4621,6 +4651,7 @@ export default function HomePage() {
                                 equipmentName: tkt.transformerName,
                                 defect: tkt.defect,
                                 reportedBy: tkt.defectReportedBy || tkt.officerName,
+                                reportedByAuthority: tkt.authority,
                                 date: tkt.date,
                                 time: tkt.time,
                                 ticketStatus: tkt.ticketStatus,
@@ -4916,7 +4947,7 @@ export default function HomePage() {
                                   Distribution Authority Defect Logging
                                 </p>
                                 <p className="text-[11px] text-amber-700 dark:text-amber-300/80 mt-0.5">
-                                  Submitting this entry raises an official Defect Ticket (<span className="font-mono font-medium">TKT-[YYYYMMDD]-[SUBSTATION]-[AUTO_INCREMENT]</span>) with status <strong>OPEN / PENDING TEST ACTION</strong>. Material specifications and rectification actions are completed by Test Authority (JE/AE Test).
+                                  Submitting this entry raises an official Defect Ticket (<span className="font-mono font-medium">TKT-[YYYYMMDD]-[SUBSTATION]-[AUTO_INCREMENT]</span>) with status <strong>OPEN</strong>. Material specifications and rectification actions are completed by Test Authority (JE/AE Test).
                                 </p>
                               </div>
                             </div>
@@ -5183,6 +5214,7 @@ export default function HomePage() {
                                           equipmentName: rec.transformerName,
                                           defect: rec.defect,
                                           reportedBy: rec.defectReportedBy || rec.officerName,
+                                          reportedByAuthority: rec.authority,
                                           date: rec.date,
                                           time: rec.time,
                                           ticketStatus: rec.ticketStatus,

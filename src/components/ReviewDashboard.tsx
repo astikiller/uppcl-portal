@@ -7,6 +7,7 @@ import {
   Role,
   canExportExcel,
   canFinalCloseTicket,
+  canJeTestWorkOnTicket,
   canResolveDefectTicket,
 } from '@/lib/rbac';
 import {
@@ -1936,6 +1937,9 @@ export function ReviewDashboard({
         const isAllowedToRemark = isRecordRemarkableByUser(selectedRecord);
         const canJeWork =
           (activeSheet === 'breaker' || activeSheet === 'transformer') &&
+          canJeTestWorkOnTicket(user?.role, user?.authority);
+        const canResolveTicket =
+          (activeSheet === 'breaker' || activeSheet === 'transformer') &&
           canResolveDefectTicket(user?.role, user?.authority);
         const canCloseTicket =
           (activeSheet === 'breaker' || activeSheet === 'transformer') &&
@@ -2155,7 +2159,7 @@ export function ReviewDashboard({
               )}
 
               {/* In-Place Ticket Workflow Update (for Breaker/Transformer tickets) */}
-              {selectedRecord.ticketId && selectedRecord.ticketId !== '—' && !isTicketClosed && canJeWork && (
+              {selectedRecord.ticketId && selectedRecord.ticketId !== '—' && !isTicketClosed && canResolveTicket && (
                 <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/[0.02] border border-slate-200 dark:border-white/10 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-800 dark:text-slate-200">
@@ -2163,39 +2167,45 @@ export function ReviewDashboard({
                     </span>
                     <span className="text-[10px] font-mono text-slate-500">Current: {selectedRecord.ticketStatus || 'OPEN'}</span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={ticketMaterialInput}
-                      onChange={(e) => setTicketMaterialInput(e.target.value)}
-                      placeholder="Material Required..."
-                      className="bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={ticketActionTakenInput}
-                      onChange={(e) => setTicketActionTakenInput(e.target.value)}
-                      placeholder="Action Taken..."
-                      className="bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs"
-                    />
-                  </div>
+                  {canJeWork && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={ticketMaterialInput}
+                        onChange={(e) => setTicketMaterialInput(e.target.value)}
+                        placeholder="Material Required..."
+                        className="bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={ticketActionTakenInput}
+                        onChange={(e) => setTicketActionTakenInput(e.target.value)}
+                        placeholder="Action Taken..."
+                        className="bg-white dark:bg-black/40 border border-slate-300 dark:border-white/10 rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={isUpdatingTicketStatus}
-                      onClick={() => handleTicketLifecycleAction('save_material')}
-                      className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold text-xs"
-                    >
-                      📦 Save Material (Awaiting Material)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isUpdatingTicketStatus}
-                      onClick={() => handleTicketLifecycleAction('complete_work')}
-                      className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-semibold text-xs"
-                    >
-                      🔧 Save Action &amp; Hold Ticket
-                    </button>
+                    {canJeWork && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isUpdatingTicketStatus}
+                          onClick={() => handleTicketLifecycleAction('save_material')}
+                          className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white font-semibold text-xs"
+                        >
+                          📦 Save Material (Awaiting Material)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isUpdatingTicketStatus}
+                          onClick={() => handleTicketLifecycleAction('complete_work')}
+                          className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-semibold text-xs"
+                        >
+                          🔧 Save Action &amp; Hold Ticket
+                        </button>
+                      </>
+                    )}
                     {canCloseTicket && (
                       <button
                         type="button"

@@ -8,6 +8,7 @@
  */
 
 export type DefectTicketStatus =
+  | 'OPEN'
   | 'OPEN (Defect Reported)'
   | 'AWAITING MATERIAL'
   | 'TICKET ON HOLD'

@@ -189,7 +189,7 @@ function buildMaintenanceRows(records: any[], module: 'BREAKER' | 'TRANSFORMER')
     'Voltage / Transformer Name',
     'Feeder Name',
     'Defect Identified',
-    'Reported By (Dist.)',
+    'Reported By',
     'Material Required',
     'Action Taken',
     'Rectified By (JE Test)',

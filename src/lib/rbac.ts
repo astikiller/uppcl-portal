@@ -289,7 +289,7 @@ export function canBypassRelayFieldLock(role?: Role | string, authority?: Author
 
 /**
  * 3. Can user fill Problem of Breaker / Maintenance Defect?
- * - Test: JMT, JE_TEST
+ * - Test: JMT, JE_TEST, AE_TEST, EE_TEST
  * - Distribution (Defect Reporting Only): JE_DIST, SDO, EE_DIST
  * - Note: SSO_TG2 is strictly View-Only on Breaker & Transformer Maintenance pages (Fills V&I + View Own).
  * - Admin
@@ -298,6 +298,8 @@ export function canFillBreakerProblem(role: Role): boolean {
   return (
     role === 'JMT' ||
     role === 'JE_TEST' ||
+    role === 'AE_TEST' ||
+    role === 'EE_TEST' ||
     role === 'JE_DIST' ||
     role === 'SDO' ||
     role === 'EE_DIST' ||

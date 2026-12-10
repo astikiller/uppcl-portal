@@ -14,6 +14,7 @@ export interface TicketToResolve {
   voltageLevel?: string;
   defect: string;
   reportedBy?: string;
+  reportedByAuthority?: string;
   date?: string;
   time?: string;
   ticketStatus?: string;
@@ -205,16 +206,31 @@ export default function DefectTicketResolveModal({
 
             <div className="text-xs text-slate-300">
               <span className="text-amber-400 font-semibold uppercase text-[10px] block tracking-wider">
-                Defect / Shortcoming Identified by Distribution:
+                Defect / Shortcoming Identified:
               </span>
               <p className="mt-1 p-2.5 bg-slate-900 rounded-xl border border-slate-800 font-sans leading-relaxed text-slate-200">
                 {ticket.defect}
               </p>
             </div>
 
-            {ticket.reportedBy && (
-              <div className="text-[11px] text-slate-400">
-                Reported By: <span className="text-slate-200 font-semibold">{ticket.reportedBy}</span>
+            {(ticket.reportedBy || ticket.reportedByAuthority) && (
+              <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-2">
+                <span>
+                  Reported By: <span className="text-slate-200 font-semibold">{ticket.reportedBy || 'Officer'}</span>
+                </span>
+                {ticket.reportedByAuthority && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono border ${
+                      ticket.reportedByAuthority === 'TEST'
+                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                        : ticket.reportedByAuthority === 'ADMIN'
+                        ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                        : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    }`}
+                  >
+                    {ticket.reportedByAuthority}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -229,8 +245,9 @@ export default function DefectTicketResolveModal({
                 type="text"
                 value={materialRequired}
                 onChange={(e) => setMaterialRequired(e.target.value)}
+                disabled={!isJeAuthorized}
                 placeholder="e.g. 1 set auxiliary contacts, CTC cleaning solvent, 5kg SF6 gas"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 disabled:opacity-60 transition-colors"
               />
             </div>
 
@@ -242,8 +259,9 @@ export default function DefectTicketResolveModal({
                 rows={3}
                 value={actionTaken}
                 onChange={(e) => setActionTaken(e.target.value)}
+                disabled={!isJeAuthorized}
                 placeholder="Describe rectifications performed, contact overhauls, test values, and final status (e.g. Breaker overhauled, contacts adjusted, tested normal on full load)."
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 disabled:opacity-60 transition-colors"
               />
             </div>
 
@@ -255,8 +273,9 @@ export default function DefectTicketResolveModal({
                 type="text"
                 value={jeRemark}
                 onChange={(e) => setJeRemark(e.target.value)}
+                disabled={!isJeAuthorized}
                 placeholder="e.g. Tested contacts; mechanism healthy. Kept on trial load observation."
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 disabled:opacity-60 transition-colors"
               />
             </div>
 
