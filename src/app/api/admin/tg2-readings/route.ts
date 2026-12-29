@@ -25,11 +25,24 @@ export async function GET(req: Request) {
     const meta = await getCachedSpreadsheetMeta(sheets, SPREADSHEET_ID);
     const allSheets = meta.data.sheets || [];
 
-    // 1. Identify all date-formatted sheets (DD-MM-YYYY)
-    const dateSheetRegex = /^\d{2}-\d{2}-\d{4}$/;
+    // 1. Identify all date-formatted sheets (D-M-YYYY or DD-MM-YYYY), sorted chronologically (oldest -> newest)
+    const dateSheetRegex = /^\d{1,2}-\d{1,2}-\d{4}$/;
+    const parseSheetDateMs = (title: string): number => {
+      const m = title.trim().match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+      if (!m) return 0;
+      const day = parseInt(m[1], 10);
+      const month = parseInt(m[2], 10) - 1;
+      const year = parseInt(m[3], 10);
+      return new Date(year, month, day).getTime();
+    };
     const dates = allSheets
-      .map((s: any) => s.properties?.title || '')
-      .filter((t: string) => dateSheetRegex.test(t));
+      .map((s: any) => (s.properties?.title || '').trim())
+      .filter((t: string) => dateSheetRegex.test(t))
+      .sort((a: string, b: string) => parseSheetDateMs(a) - parseSheetDateMs(b));
+
+    if (action === 'dates') {
+      return NextResponse.json({ success: true, dates });
+    }
 
     // Determine target sheets to scan BEFORE issuing batchGet
     let targetTabTitles: string[] = [];
