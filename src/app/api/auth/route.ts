@@ -161,7 +161,7 @@ export async function POST(req: Request) {
     // Compile active permissions for this session
     const permissions = {
       canFillTelemetry: canFillTelemetry(role, authority),
-      canFillRelaySetting: canFillRelaySetting(role),
+      canFillRelaySetting: canFillRelaySetting(role, authority),
       canFillBreakerProblem: canFillBreakerProblem(role),
       canFillTransformerTesting: canFillTransformerTesting(role, authority),
       canAccessSirRelay: canAccessSirRelay(role, authority),

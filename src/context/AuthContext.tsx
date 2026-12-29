@@ -231,7 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const roleMeta = role ? ROLE_DEFINITIONS[role] : null;
 
   const userCanFillTelemetry = role ? canFillTelemetry(role, authority) : false;
-  const userCanFillRelaySetting = role ? canFillRelaySetting(role) : false;
+  const userCanFillRelaySetting = role ? canFillRelaySetting(role, authority) : false;
   const userCanBypassRelayFieldLock = role ? canBypassRelayFieldLock(role, authority) : false;
   const userCanFillBreakerProblem = role ? canFillBreakerProblem(role) : false;
   const userCanFillTransformerTesting = role ? canFillTransformerTesting(role, authority) : false;

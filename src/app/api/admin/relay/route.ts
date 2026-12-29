@@ -253,11 +253,11 @@ export async function POST(req: Request) {
         );
       }
     } else {
-      if (!canFillRelaySetting(role)) {
+      if (!canFillRelaySetting(role, authority)) {
         return NextResponse.json(
           {
             success: false,
-            error: `Access Denied: Role "${role}" is not authorized to submit Relay Setting Breaker forms. (Allowed: Test JMT, Test JE, and Admin).`,
+            error: `Access Denied: Role "${role}" is not authorized to submit Relay Setting Breaker forms. (Allowed: Test Authority roles and Admin).`,
           },
           { status: 403 }
         );

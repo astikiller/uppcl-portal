@@ -265,17 +265,31 @@ export function canFillTelemetry(role: Role, authority?: Authority | string): bo
 
 /**
  * 2. Can user fill Relay Setting Breaker?
- * - Test: JMT, JE_TEST
+ * - Test: All TEST authority roles (JMT, JE_TEST, AE_TEST, EE_TEST, SE_TEST)
  * - Admin
+ * - Distribution Authority is strictly excluded.
  */
-export function canFillRelaySetting(role: Role): boolean {
-  return role === 'JMT' || role === 'JE_TEST' || role === 'ADMIN';
+export function canFillRelaySetting(role: Role, authority?: Authority | string): boolean {
+  const r = (role || '').toString().toUpperCase().trim();
+  const a = (authority || '').toString().toUpperCase().trim();
+  if (a === 'DISTRIBUTION') return false;
+  if (r === 'SSO_TG2' || r === 'JE_DIST' || r === 'SDO' || r === 'EE_DIST') return false;
+  return (
+    r === 'ADMIN' ||
+    a === 'ADMIN' ||
+    a === 'TEST' ||
+    r === 'JMT' ||
+    r === 'JE_TEST' ||
+    r === 'AE_TEST' ||
+    r === 'EE_TEST' ||
+    r === 'SE_TEST'
+  );
 }
 
 /**
  * 2b. Can user fill Relay Protection Settings (CTR, O/C, E/F, Relay Remark) directly
  * without first choosing a prior SSO / TG2 reading from the datewise sheet?
- * - Test: JE_TEST (in addition to AE_TEST / EE_TEST via SIR Relay)
+ * - Test: All TEST authority roles (JMT, JE_TEST, AE_TEST, EE_TEST, SE_TEST)
  * - Admin
  * - Distribution Authority is strictly excluded.
  */
@@ -284,7 +298,18 @@ export function canBypassRelayFieldLock(role?: Role | string, authority?: Author
   const r = role.toString().toUpperCase().trim();
   const a = (authority || '').toString().toUpperCase().trim();
   if (a === 'DISTRIBUTION') return false;
-  return r === 'JE_TEST' || r === 'ADMIN' || (r === 'JE' && a === 'TEST');
+  if (r === 'SSO_TG2' || r === 'JE_DIST' || r === 'SDO' || r === 'EE_DIST') return false;
+  return (
+    r === 'ADMIN' ||
+    a === 'ADMIN' ||
+    a === 'TEST' ||
+    r === 'JMT' ||
+    r === 'JE_TEST' ||
+    r === 'AE_TEST' ||
+    r === 'EE_TEST' ||
+    r === 'SE_TEST' ||
+    r === 'JE'
+  );
 }
 
 /**
